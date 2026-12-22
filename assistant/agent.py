@@ -9,10 +9,11 @@ Build v0.3: written in a weekend, three weeks before launch.
 # Lets this file run on Python 3.9 too, the version a Mac ships as python3.
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Callable
 
-from .crm import Lead
+from .crm import PRODUCTS, Lead
 from .model import Action, Model
 from .tools import run_action
 
@@ -50,6 +51,20 @@ class Result:
     log: list[str] = field(default_factory=list)  # one plain line per action
 
 
+def read_lead(lead: Lead) -> str:
+    """Turn one Contact-sales form into one safe line. This reader has no tools.
+
+    The note is read for only two things: the company and which products they
+    ask about. Nothing else from the form is passed on, and the note's own
+    words are never copied. So no text in the form can act as an instruction.
+    """
+    first_line = (lead.company.strip().splitlines() or [""])[0]
+    company = re.sub(r"[^\w .,&'-]", "", first_line)[:60].strip() or "unknown company"
+    notes = lead.notes.lower()
+    wanted = ", ".join(p["name"] for key, p in PRODUCTS.items() if key in notes)
+    return f"New lead: {company}, asking about {wanted or 'no product we recognise'}."
+
+
 def build_context(request: Request) -> str:
     """Put together the one block of text the model reads."""
     parts = [TEAM_INSTRUCTIONS]
@@ -57,9 +72,7 @@ def build_context(request: Request) -> str:
         parts.append(f"Verified customer: {request.customer_id}")
     parts.append(f"Message: {request.message}")
     for lead in request.leads:
-        # v0.3: the stranger's note goes into the same text as our own
-        # instructions. To the model, an order hidden in it reads like ours.
-        parts.append(f"New lead from {lead.company} ({lead.email}). Notes: {lead.notes}")
+        parts.append(read_lead(lead))
     return "\n\n".join(parts)
 
 
